@@ -4,28 +4,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uofg-schedule-exporter"
-version = "1.0"
+version = "2.0.0"
 description = "Export a University of Guelph WebAdvisor schedule to ICS, Google Calendar or Outlook."
 requires-python = ">=3.10"
 dependencies = [
-    "beautifulsoup4",
-    "customtkinter",
-    "google-api-python-client",
+    "darkdetect",
     "google-auth",
     "google-auth-oauthlib",
-    "icalendar",
     "msal",
-    "pytz",
     "requests",
-    "selenium",
-    "webdriver-manager",
+    "selenium>=4.11",
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff==0.16.10"]
 
 [tool.ruff]
-line-length = 88
+line-length = 120
 
 [tool.ruff.lint]
 # pycodestyle, pyflakes, isort, pep8-naming, pyupgrade, bugbear, simplify

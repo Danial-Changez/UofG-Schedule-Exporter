@@ -1,152 +1,64 @@
-// Background service worker.
-// Loads shared auth/provider scripts and routes messages between popup/content and calendar providers.
-importScripts("auth.js", "google.js", "outlook.js");
+// Runs calendar imports for the popup, one at a time per destination. Each
+// job lives in chrome.storage.session under job:<target>, so the popup can
+// close and reopen without losing progress or the result. A running job
+// refreshes its timestamp so the popup can tell it from one that died.
+import * as google from "./google.js";
+import * as outlook from "./outlook.js";
 
-/**
- * In-memory job map (id -> job object). Persisted entries are saved with
- * keys 'job:<id>' in chrome.storage.local for recovery across restarts.
- * @type {Object<string, Object>}
- */
-const jobs = {};
+const PROVIDERS = { google, outlook };
+const HEARTBEAT_MS = 20 * 1000;
+const LEGACY_KEYS = ["exportOptions", "selectedTerms", "popupLastView", "outlook_client_id"];
 
-/**
- * Persist a job in both the in-memory map and chrome.storage.local.
- * @async
- * @param {Object} job - Job object (must include job.id).
- * @returns {Promise<void>}
- */
-async function saveJob(job) {
-  jobs[job.id] = job;
-  const toStore = {};
-  toStore[`job:${job.id}`] = job;
-  return new Promise((resolve) => chrome.storage.local.set(toStore, resolve));
+const running = new Set();
+
+async function saveJob(target, job) {
+  await chrome.storage.session.set({
+    [`job:${target}`]: { ...job, updatedAt: Date.now() },
+  });
 }
 
-/**
- * Load a persisted job by id from chrome.storage.local.
- * Returns undefined if the job is not found.
- * @async
- * @param {string} jobId
- * @returns {Promise<Object|undefined>}
- */
-async function loadJob(jobId) {
-  return new Promise((resolve) =>
-    chrome.storage.local.get(`job:${jobId}`, (res) =>
-      resolve(res[`job:${jobId}`]),
-    ),
-  );
+async function runImport(target, events, terms) {
+  running.add(target);
+  let job = { status: "running", done: 0, total: events.length };
+  const heartbeat = setInterval(() => saveJob(target, job), HEARTBEAT_MS);
+
+  try {
+    await saveJob(target, job);
+    const result = await PROVIDERS[target].importEvents(events, terms, (done) => {
+      job = { ...job, done };
+      return saveJob(target, job);
+    });
+    job = { status: "done", result };
+  } catch (e) {
+    console.error(`${target} import failed:`, e);
+    job = { status: "failed", error: e.message };
+  }
+  clearInterval(heartbeat);
+
+  try {
+    await saveJob(target, job);
+  } finally {
+    running.delete(target);
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  (async () => {
-    try {
-      if (msg && msg.action === "startImport") {
-        const provider = msg.provider;
-        const events = msg.events || null;
-        const jobId = Math.random().toString(36).slice(2, 10);
-        const job = {
-          id: jobId,
-          provider,
-          status: "running",
-          progress: 0,
-          createdAt: Date.now(),
-          createdCount: 0,
-        };
-        await saveJob(job);
-        // Deliberately not awaited: the popup polls the job for progress.
-        (async () => {
-          try {
-            let res;
-            if (provider === "google") {
-              console.log("background: running google import for job", jobId);
-              if (!events)
-                throw new Error(
-                  "import via ICS is removed; pass normalized events",
-                );
-              res = await self.google.importEvents(events, (p, c) =>
-                updateProgress(jobId, p, c),
-              );
-            } else if (provider === "outlook") {
-              console.log("background: running outlook import for job", jobId);
-              if (!events)
-                throw new Error(
-                  "import via ICS is removed; pass normalized events",
-                );
-              res = await self.outlook.importEvents(events, (p, c) =>
-                updateProgress(jobId, p, c),
-              );
-            } else {
-              throw new Error("Unsupported provider");
-            }
-            // Reload so progress saved during the import is not overwritten.
-            const currentJob = (await loadJob(jobId)) || job;
-            const doneJob = {
-              ...currentJob,
-              status: "done",
-              progress: 100,
-              finished: Date.now(),
-              result: res,
-            };
-            await saveJob(doneJob);
-            console.log("background: job done", jobId, doneJob.status);
-          } catch (err) {
-            const currentJob = (await loadJob(jobId)) || job;
-            const failed = {
-              ...currentJob,
-              status: "failed",
-              error: err.message || String(err),
-            };
-            await saveJob(failed);
-            console.error("background: job failed", jobId, err);
-          }
-        })();
-        sendResponse({ jobId });
-        return;
-      }
-
-      if (msg && msg.action === "queryJob") {
-        const job = await loadJob(msg.jobId);
-        if (job) sendResponse(job);
-        else sendResponse({ status: "unknown" });
-        return;
-      }
-
-      // backward compatible: older direct import actions
-      if (msg && msg.action === "importToGoogle") {
-        const res = msg.events
-          ? await self.google.importEvents(msg.events)
-          : await self.google.importIcs(msg.ics);
-        sendResponse({ provider: "google", result: res });
-        return;
-      }
-      if (msg && msg.action === "importToOutlook") {
-        const res = msg.events
-          ? await self.outlook.importEvents(msg.events)
-          : await self.outlook.importIcs(msg.ics);
-        sendResponse({ provider: "outlook", result: res });
-        return;
-      }
-      sendResponse({ ok: false, error: "Unknown action" });
-    } catch (e) {
-      sendResponse({ ok: false, error: e.message });
-    }
-  })();
-  return true; // will respond asynchronously
+  if (msg?.action !== "startImport" || !Object.hasOwn(PROVIDERS, msg.target) || running.has(msg.target)) {
+    sendResponse({ ok: false });
+    return false;
+  }
+  runImport(msg.target, msg.events ?? [], msg.terms ?? []);
+  sendResponse({ ok: true });
+  return false;
 });
 
-/**
- * Update stored progress for a job and persist the change.
- * @async
- * @param {string} jobId
- * @param {number} progress - Progress percentage 0-100.
- * @param {number} [created] - Number of events created so far.
- * @returns {Promise<void>}
- */
-async function updateProgress(jobId, progress, created) {
-  const job = (await loadJob(jobId)) || jobs[jobId] || { id: jobId };
-  job.progress = progress;
-  if (typeof created === "number") {
-    job.createdCount = created;
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== "update") {
+    return;
   }
-  await saveJob(job);
-}
+  const stored = await chrome.storage.local.get(null);
+  const stale = Object.keys(stored).filter(
+    (key) => key.startsWith("job:") || key.startsWith("auth:") || LEGACY_KEYS.includes(key),
+  );
+  await chrome.storage.local.remove(stale);
+});

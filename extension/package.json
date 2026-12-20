@@ -1,6 +1,6 @@
 {
-  "name": "guelph-schedule-exporter",
-  "version": "1.0.0",
+  "name": "uofg-schedule-exporter",
+  "version": "2.0.0",
   "description": "Export UofG Schedules to ICS/Google/Outlook",
   "type": "module",
   "scripts": {

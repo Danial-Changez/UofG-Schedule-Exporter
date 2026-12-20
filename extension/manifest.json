@@ -1,40 +1,31 @@
 {
   "manifest_version": 3,
-  "name": "Guelph Schedule Exporter",
-  "version": "1.2",
+  "name": "UofG Schedule Exporter",
+  "version": "2.0.0",
   "description": "Export your UofG schedule to ICS, Google, or Outlook Calendar.",
-  "permissions": ["scripting", "activeTab", "identity", "storage"],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApiQkldG/3HTkB3Lhv5lTwWN2QXrAoJZ+l538fCAdDasQJHNGZID29XLD21lzpytHvyjOzECR3NWpIOHkNPvdlL8smHrfjCGP8eLFr6MqDrQJC0ALOk3XiVQ5KmByjy8FhVog85NSqxCFGqlp1yx9vf9FD+1EeKRa55YZrPlgezYIjDAhGUDKraVun28ufwnr2LCljo9nYdmwV4HpiwG9lxFLzIZm+ez8vbMxa29lvF6AEERBL0Kqbgy88bpiG30P1ynf2G3RtCAapUJbibphTbDJ68319PSvGZZAqpgO8owK3vtmfLKBHpcp1ZukRawE4hR32+ktkQgNVJk8smWYawIDAQAB",
+  "permissions": ["scripting", "identity", "storage"],
   "host_permissions": [
     "https://colleague-ss.uoguelph.ca/*",
     "https://www.googleapis.com/*",
-    "https://oauth2.googleapis.com/*",
     "https://login.microsoftonline.com/*",
     "https://graph.microsoft.com/*"
   ],
   "background": {
-    "service_worker": "src/background.js"
-  },
-  "options_ui": {
-    "page": "options.html",
-    "open_in_tab": false
+    "service_worker": "src/background.js",
+    "type": "module"
   },
   "icons": {
     "128": "icons/logo.png"
   },
   "action": {
-    "default_popup": "popup.html",
+    "default_popup": "src/popup.html",
     "default_icon": {
       "128": "icons/logo.png"
     }
   },
   "oauth2": {
     "client_id": "606197249226-7iavlu136743u7qa7oht9r073ntfnpcj.apps.googleusercontent.com",
-    "scopes": ["https://www.googleapis.com/auth/calendar"]
-  },
-  "content_scripts": [
-    {
-      "matches": ["https://colleague-ss.uoguelph.ca/*"],
-      "js": ["src/content.js"]
-    }
-  ]
+    "scopes": ["https://www.googleapis.com/auth/calendar.app.created"]
+  }
 }

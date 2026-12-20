@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>UofG Schedule Exporter</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <h1><img src="../icons/logo.svg" alt="" />UofG Schedule Exporter</h1>
+
+      <p id="message">Reading your schedule…</p>
+      <a id="open-schedule" class="button primary" target="_blank" hidden>Open my schedule</a>
+
+      <form id="export" hidden>
+        <fieldset id="terms">
+          <legend>Terms</legend>
+          <div id="current-terms"></div>
+          <details id="earlier">
+            <summary>Earlier terms</summary>
+            <div id="earlier-terms"></div>
+          </details>
+        </fieldset>
+
+        <p id="no-terms" hidden>Tick at least one term.</p>
+        <div class="actions">
+          <button type="button" class="primary" data-target="google">Add to Google Calendar</button>
+          <button type="button" data-target="outlook">Add to Outlook</button>
+          <button type="button" data-target="ics">Save .ics file</button>
+        </div>
+      </form>
+
+      <ul id="results" aria-label="Results"></ul>
+      <p id="announcer" class="visually-hidden" role="status"></p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

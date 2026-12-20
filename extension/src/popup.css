@@ -1,0 +1,370 @@
+/* Popup layout. Colors come from theme.css. Sizes are in em so the whole
+   popup scales with text size. */
+
+body {
+  margin: 0;
+  width: 24rem;
+  font:
+    0.875rem/1.43 system-ui,
+    sans-serif;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25em;
+  padding: 0 1.25em 1.25em;
+}
+
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0 -1.25em;
+  padding: 0.75em 1.25em;
+  border-bottom: 1px solid var(--edge-normal);
+  font-size: 1em;
+  font-weight: 600;
+}
+
+h1 img {
+  width: 1.43em;
+  height: 1.43em;
+}
+
+p {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.button {
+  text-align: center;
+  text-decoration: none;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25em;
+}
+
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: 0.25em;
+  padding: 0;
+  font-weight: 600;
+}
+
+#current-terms,
+#earlier-terms {
+  overflow: hidden;
+  border: 1px solid var(--edge-medium);
+  border-radius: 0.5em;
+  background: var(--surface-raised);
+}
+
+#earlier-terms {
+  margin-top: 0.25em;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+  padding: 0.625em 0.75em;
+  cursor: pointer;
+}
+
+.choice + .choice {
+  border-top: 1px solid var(--edge-normal);
+}
+
+.choice input {
+  flex: none;
+  font: inherit;
+  width: 1em;
+  height: 1em;
+  margin: 0.215em 0 0;
+  accent-color: var(--fill-brand);
+}
+
+.choice-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 0.75em;
+}
+
+.detail,
+.time,
+summary,
+.empty,
+#no-terms {
+  color: var(--text-secondary);
+}
+
+.detail {
+  font-size: 0.875em;
+}
+
+.empty {
+  padding: 0.625em 0.75em;
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375em;
+  margin-inline: -0.5em;
+  padding: 0.375em 0.5em;
+  border-radius: 0.375em;
+  list-style: none;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  mask: url("../icons/lucide/chevron-right.svg") center / contain no-repeat;
+  transition: transform 150ms ease-out;
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625em;
+}
+
+button,
+.button {
+  padding: 0.625em 1em;
+  border: 1px solid var(--edge-field);
+  border-radius: 0.375em;
+  background: var(--control-neutral);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 100ms ease-out;
+}
+
+.primary {
+  border-color: transparent;
+  background: var(--fill-brand);
+  color: var(--text-on-brand);
+}
+
+:is(button, .button):active:not([aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+button:active:not([aria-disabled="true"]) {
+  background: var(--control-neutral-pressed);
+}
+
+.primary:active:not([aria-disabled="true"]) {
+  background: var(--fill-brand-pressed);
+}
+
+button[aria-disabled="true"] {
+  border-color: var(--edge-raised);
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.primary[aria-disabled="true"] {
+  border-color: transparent;
+  background: var(--fill-brand-disabled);
+  color: var(--text-on-brand-disabled);
+}
+
+@media (hover: hover) {
+  .choice:hover {
+    background: var(--surface-raised-hover);
+  }
+
+  summary:hover {
+    background: var(--control-ghost-hover);
+  }
+
+  button:hover:not([aria-disabled="true"]) {
+    background: var(--control-neutral-hover);
+  }
+
+  .primary:hover:not([aria-disabled="true"]) {
+    background: var(--fill-brand-hover);
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+#results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#results:empty {
+  display: none;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  padding: 0.625em 0.75em;
+  border: 1px solid var(--edge-light);
+  border-radius: 0.5em;
+  background: var(--surface-recessed);
+  overflow-wrap: anywhere;
+}
+
+.result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5em;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375em;
+  font-weight: 600;
+}
+
+.status::before {
+  content: "";
+  flex: none;
+  width: 1.14em;
+  height: 1.14em;
+  background: currentColor;
+  mask: url("../icons/lucide/loader-circle.svg") center / contain no-repeat;
+}
+
+.done {
+  background: var(--tint-success);
+}
+
+.done .status {
+  color: var(--text-success-on-tint);
+}
+
+.done .status::before {
+  mask-image: url("../icons/lucide/circle-check.svg");
+}
+
+.partial {
+  background: var(--tint-warning);
+}
+
+.partial .status {
+  color: var(--text-warning-on-tint);
+}
+
+.partial .status::before {
+  mask-image: url("../icons/lucide/triangle-alert.svg");
+}
+
+.failed {
+  background: var(--tint-danger);
+}
+
+.failed .status {
+  color: var(--text-danger-on-tint);
+}
+
+.failed .status::before {
+  mask-image: url("../icons/lucide/circle-x.svg");
+}
+
+.time {
+  margin-inline-start: auto;
+}
+
+progress {
+  width: 100%;
+  height: 0.5em;
+  accent-color: var(--fill-brand);
+}
+
+.result details ul {
+  margin: 0.25em 0 0;
+  padding-inline-start: 1.25em;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-contrast: more) {
+  .primary[aria-disabled="true"] {
+    border-color: var(--edge-raised);
+    background: var(--control-neutral);
+    color: var(--text-disabled);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .button,
+  summary::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .choice input,
+  progress {
+    accent-color: auto;
+  }
+
+  summary::before,
+  .status::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  button[aria-disabled="true"],
+  .primary[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}

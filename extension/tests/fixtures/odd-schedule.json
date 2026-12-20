@@ -1,0 +1,339 @@
+{
+  "Terms": [
+    null,
+    "F24",
+    {
+      "Code": "F25",
+      "Description": "",
+      "StartDate": "2025-09-04T00:00:00",
+      "EndDate": "2025-12-12T00:00:00",
+      "ActiveSectionIds": [0, "7", "8", "9"],
+      "PlannedCourses": [
+        null,
+        {
+          "HasRegisteredSection": true,
+          "Section": "ENGG*1500"
+        },
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": 0,
+            "CourseName": null,
+            "Number": null,
+            "Title": 5,
+            "Faculty": [
+              null,
+              "B. Okafor",
+              {
+                "Name": "C"
+              }
+            ],
+            "MinimumCredits": "0.50",
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              null,
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "TBD",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-02-30T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": "8",
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 75,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": true,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              {
+                "InstructionalMethod": "LEC",
+                "Days": ["1", 3, 9, null],
+                "StartTimeHour": 10,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 11,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": 1234
+              },
+              {
+                "InstructionalMethod": null,
+                "Days": "MW",
+                "StartTimeHour": 13,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 14,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        },
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "7",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": "A. Rivera",
+            "MinimumCredits": null,
+            "PlannedMeetings": "none"
+          }
+        },
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "8",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": ["A. Rivera"],
+            "MinimumCredits": 0.5,
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 14,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 15,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              },
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [2.0],
+                "StartTimeHour": 16.0,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 17,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        },
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "9",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": ["A. Rivera"],
+            "MinimumCredits": 0.5,
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": null,
+                "EndTimeHour": 9,
+                "EndTimeMinute": null,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "Code": "F25x",
+      "Description": "Fall 2025",
+      "StartDate": "2025-09-04T00:00:00",
+      "EndDate": "2025-12-12T00:00:00",
+      "ActiveSectionIds": [],
+      "PlannedCourses": []
+    },
+    {
+      "Code": "F٢٥",
+      "Description": "Fall 2025",
+      "StartDate": "2025-09-04T00:00:00",
+      "EndDate": "2025-12-12T00:00:00",
+      "ActiveSectionIds": [],
+      "PlannedCourses": [
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "1",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": ["A. Rivera"],
+            "MinimumCredits": 0.5,
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "Code": "W26",
+      "Description": "Fall 2025",
+      "StartDate": "TBD",
+      "EndDate": "2025-12-12T00:00:00",
+      "ActiveSectionIds": [],
+      "PlannedCourses": [
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "2",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": ["A. Rivera"],
+            "MinimumCredits": 0.5,
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "Code": "S26",
+      "Description": "Fall 2025",
+      "StartDate": "2025-09-04T00:00:00",
+      "EndDate": null,
+      "ActiveSectionIds": [],
+      "PlannedCourses": [
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "3",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": ["A. Rivera"],
+            "MinimumCredits": 0.5,
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "Code": "F26",
+      "Description": "Fall 2025",
+      "StartDate": "2025-09-04T00:00:00",
+      "EndDate": "2025-12-12T00:00:00",
+      "ActiveSectionIds": "4",
+      "PlannedCourses": [
+        {
+          "HasRegisteredSection": true,
+          "Section": {
+            "Id": "4",
+            "CourseName": "ENGG",
+            "Number": "1500",
+            "Title": "Odd Data",
+            "Faculty": ["A. Rivera"],
+            "MinimumCredits": 0.5,
+            "PlannedMeetings": [
+              {
+                "InstructionalMethod": "LEC",
+                "Days": [1, 3],
+                "StartTimeHour": 8,
+                "StartTimeMinute": 30,
+                "EndTimeHour": 9,
+                "EndTimeMinute": 20,
+                "StartDate": "2025-09-04T00:00:00",
+                "EndDate": "2025-12-03T00:00:00",
+                "MeetingLocation": "MACN 105"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

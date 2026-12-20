@@ -1,0 +1,35 @@
+{
+  "source": "University of Guelph Undergraduate Calendar, Schedule of Dates (calendar.uoguelph.ca), read 2026-12-19",
+  "terms": {
+    "F25": {
+      "classesStart": "2025-09-04",
+      "classesEnd": "2025-11-28",
+      "noClasses": ["2025-10-13", "2025-10-14"],
+      "makeUpDays": { "2025-11-27": "TU", "2025-11-28": "MO" }
+    },
+    "W26": {
+      "classesStart": "2026-01-05",
+      "classesEnd": "2026-04-06",
+      "noClasses": ["2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-04-03"],
+      "makeUpDays": { "2026-04-06": "FR" }
+    },
+    "S26": {
+      "classesStart": "2026-05-07",
+      "classesEnd": "2026-07-31",
+      "noClasses": ["2026-05-18", "2026-07-01"],
+      "makeUpDays": { "2026-07-30": "MO", "2026-07-31": "WE" }
+    },
+    "F26": {
+      "classesStart": "2026-09-10",
+      "classesEnd": "2026-12-04",
+      "noClasses": ["2026-10-12", "2026-10-13"],
+      "makeUpDays": { "2026-12-03": "TU", "2026-12-04": "MO" }
+    },
+    "W27": {
+      "classesStart": "2027-01-11",
+      "classesEnd": "2027-04-12",
+      "noClasses": ["2027-02-15", "2027-02-16", "2027-02-17", "2027-02-18", "2027-02-19", "2027-03-26"],
+      "makeUpDays": { "2027-04-12": "FR" }
+    }
+  }
+}

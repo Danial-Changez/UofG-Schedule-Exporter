@@ -1,8 +1,6 @@
 # Node
-node_modules/
+node_modules
 npm-debug.log*
-coverage/
-.nyc_output/
 
 # Python
 __pycache__/
@@ -13,8 +11,6 @@ __pycache__/
 
 # Desktop app output and local credentials (Schedule.ics, credentials.json, tokens)
 app/res/
-app/prod/
-prod.zip
 
 # OS / editor
 .DS_Store
@@ -23,3 +19,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Code index
+.tokensave/

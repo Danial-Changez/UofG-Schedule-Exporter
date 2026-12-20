@@ -1,140 +1,236 @@
+// Google Calendar sync against a fake Calendar API that answers with the
+// documented status codes: create once, update in place, remove dropped events.
 import { expect } from "chai";
 
-const API = "https://www.googleapis.com/calendar/v3";
+import { buildEvents } from "../src/schedule.js";
+import raw from "./fixtures/schedule.json" with { type: "json" };
 
-const lecture = {
-  CourseName: "CIS*2500",
-  SectionNumber: "0101",
-  Credits: 0.5,
-  Instructors: ["Alice Example"],
-  InstructionalMethod: "LEC",
-  StartTime: "9:00 AM",
-  EndTime: "10:20 AM",
-  DaysOfWeek: "MWF",
-  Location: "ROZH 104",
-  StartDate: "09/04/2025",
-  EndDate: "12/12/2025",
-};
+const API = "https://www.googleapis.com/calendar/v3";
+const SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
+
+const fall = buildEvents(raw, ["F25"]);
+const winter = buildEvents(raw, ["W26"]);
 
 describe("Google provider", () => {
   const originals = {};
+  let google;
   let calendars;
+  let stored;
+  let tokens;
+  let removedTokens;
+  let expireNext;
+  let rejectSummary;
   let requests;
-  let rejectEvents;
 
-  const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+  const json = (status, body) => ({
+    ok: status < 300,
+    status,
+    text: async () => (body === undefined ? "" : JSON.stringify(body)),
+  });
+  const error = (status, message) => json(status, { error: { message } });
 
-  /** Stands in for the tokeninfo and Calendar endpoints google.js calls. */
-  async function fakeFetch(url, opts = {}) {
-    const method = opts.method || "GET";
-    const body = opts.body ? JSON.parse(opts.body) : null;
-    requests.push({ url, method, body, headers: opts.headers });
+  async function fakeFetch(url, { method = "GET", headers, body } = {}) {
+    expect(url.startsWith(`${API}/`)).to.equal(true);
+    const data = body ? JSON.parse(body) : null;
+    const { pathname, searchParams } = new URL(url);
+    const path = decodeURIComponent(pathname.replace("/calendar/v3/", ""));
+    requests.push(`${method} ${path}`);
 
-    if (url.includes("tokeninfo")) {
-      return ok({ scope: "https://www.googleapis.com/auth/calendar" });
+    if (expireNext) {
+      expireNext = false;
+      return error(401, "Invalid Credentials");
     }
-    if (url === `${API}/users/me/calendarList`) {
-      return ok({ items: calendars });
+    expect(headers.Authorization).to.equal(`Bearer ${tokens.at(-1)}`);
+
+    if (method === "POST" && path === "calendars") {
+      const id = `cal-${calendars.size + 1}`;
+      calendars.set(id, { ...data, events: new Map() });
+      return json(200, { id });
     }
-    if (url === `${API}/calendars` && method === "POST") {
-      calendars.push({ id: "new-cal", summary: body.summary });
-      return ok({ id: "new-cal" });
+    const [, calendarId, , eventId] = path.split("/");
+    const calendar = calendars.get(calendarId);
+
+    if (!calendar) {
+      return error(404, "Not Found");
     }
-    if (url.endsWith("/events") && method === "POST") {
-      if (rejectEvents) {
-        return { ok: false, status: 403, json: async () => "forbidden" };
+    if (!path.includes("/events")) {
+      return json(200, { id: calendarId });
+    }
+
+    const events = calendar.events;
+
+    if (method === "POST") {
+      if (data.summary === rejectSummary) {
+        return error(400, "Bad Request");
       }
-      return ok({ id: "event-1" });
+      if (events.has(data.id)) {
+        return error(409, "The requested identifier already exists.");
+      }
+      events.set(data.id, data);
+      return json(200, data);
     }
-    throw new Error(`Unexpected request: ${method} ${url}`);
+    if (method === "PUT") {
+      if (!events.has(eventId)) {
+        return error(404, "Not Found");
+      }
+      events.set(eventId, { id: eventId, ...data });
+      return json(200, data);
+    }
+    if (method === "DELETE") {
+      if (!events.delete(eventId)) {
+        return error(410, "Resource has been deleted");
+      }
+      return json(204);
+    }
+    const [name, value] = searchParams.get("privateExtendedProperty").split("=");
+    const items = [...events.values()].filter((e) => e.extendedProperties?.private?.[name] === value);
+    return json(200, { items });
   }
 
-  const sent = (method, suffix) =>
-    requests.filter((r) => r.method === method && r.url.endsWith(suffix));
+  const eventsIn = (id) => [...calendars.get(id).events.values()];
 
   before(async () => {
-    for (const name of ["chrome", "self", "fetch"]) {
+    for (const name of ["chrome", "fetch"]) {
       originals[name] = global[name];
     }
-    for (const name of ["log", "warn", "error"]) {
-      originals[name] = console[name];
-      console[name] = () => {};
-    }
-    global.chrome = {
-      identity: { getAuthToken: (opts, callback) => callback("FAKE_TOKEN") },
-      runtime: {},
-    };
-    global.self = {};
+    originals.warn = console.warn;
+    console.warn = () => {};
     global.fetch = fakeFetch;
-    // google.js is a classic script that attaches its API to `self.google`.
-    await import("../src/google.js");
+    global.chrome = {
+      identity: {
+        getAuthToken: async () => {
+          tokens.push(`token-${tokens.length + 1}`);
+          return { token: tokens.at(-1), grantedScopes: [SCOPE] };
+        },
+        removeCachedAuthToken: async ({ token }) => removedTokens.push(token),
+      },
+      storage: {
+        local: {
+          get: async (key) => ({ [key]: stored[key] }),
+          set: async (items) => Object.assign(stored, items),
+        },
+      },
+    };
+    google = await import("../src/google.js");
   });
 
   after(() => {
-    for (const name of ["chrome", "self", "fetch"]) {
+    for (const name of ["chrome", "fetch"]) {
       global[name] = originals[name];
     }
-    for (const name of ["log", "warn", "error"]) {
-      console[name] = originals[name];
-    }
+    console.warn = originals.warn;
   });
 
   beforeEach(() => {
-    calendars = [];
+    calendars = new Map();
+    stored = {};
+    tokens = [];
+    removedTokens = [];
+    expireNext = false;
+    rejectSummary = null;
     requests = [];
-    rejectEvents = false;
   });
 
-  it("reuses a calendar that already has the requested name", async () => {
-    calendars.push({ id: "existing", summary: "UofG Schedule" });
+  it("creates the schedule calendar once and remembers it", async () => {
+    await google.importEvents(fall, ["F25"]);
+    await google.importEvents(winter, ["W26"]);
 
-    const id = await self.google.getOrCreateCalendar("UofG Schedule");
-
-    expect(id).to.equal("existing");
-    expect(sent("POST", "/calendars")).to.deep.equal([]);
-  });
-
-  it("creates the calendar when none has the requested name", async () => {
-    calendars.push({ id: "other", summary: "Personal" });
-
-    const id = await self.google.getOrCreateCalendar("UofG Schedule");
-
-    expect(id).to.equal("new-cal");
-    expect(sent("POST", "/calendars")[0].body).to.deep.equal({
+    expect([...calendars.keys()]).to.deep.equal(["cal-1"]);
+    expect(calendars.get("cal-1")).to.include({
       summary: "UofG Schedule",
+      timeZone: "America/Toronto",
+    });
+    expect(stored.googleCalendarId).to.equal("cal-1");
+  });
+
+  it("sends each event with its rule, skipped dates and make-up dates", async () => {
+    const result = await google.importEvents(fall, ["F25"]);
+
+    expect(result).to.deep.equal({
+      created: fall.length,
+      updated: 0,
+      removed: 0,
+      errors: [],
+    });
+    const lab = eventsIn("cal-1").find((e) => e.start.dateTime === "2025-09-08T15:30:00");
+    expect(lab.id).to.match(/^[0-9a-f]{64}$/);
+    expect(lab).to.deep.include({
+      summary: "LAB ENGG*1020*01",
+      location: "THRN 2307",
+      end: { dateTime: "2025-09-08T17:20:00", timeZone: "America/Toronto" },
+      status: "confirmed",
+      extendedProperties: { private: { uofgTerm: "F25" } },
+      recurrence: [
+        "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20251129T045959Z",
+        "EXDATE;TZID=America/Toronto:20251013T153000",
+        "RDATE;TZID=America/Toronto:20251128T153000",
+      ],
     });
   });
 
-  it("posts each event to the schedule calendar with the auth token", async () => {
-    const result = await self.google.importEvents([lecture]);
+  it("updates events on a re-run instead of duplicating them", async () => {
+    await google.importEvents(fall, ["F25"]);
+    const result = await google.importEvents(fall, ["F25"]);
 
-    expect(result).to.deep.equal({ success: true, created: 1, errors: [] });
-    const [post] = sent("POST", "/calendars/new-cal/events");
-    expect(post.headers.Authorization).to.equal("Bearer FAKE_TOKEN");
-    expect(post.body).to.deep.include({
-      summary: "LEC CIS*2500*0101",
-      location: "ROZH 104",
-      description: "Instructor(s): Alice Example\nCredits: 0.5",
-      // 09/04/2025 is a Thursday; the first Mon/Wed/Fri after it is Friday.
-      start: { dateTime: "2025-09-05T09:00:00", timeZone: "America/Toronto" },
-      end: { dateTime: "2025-09-05T10:20:00", timeZone: "America/Toronto" },
-    });
-    expect(post.body.recurrence[0]).to.match(
-      /^RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=\d{8}T\d{6}Z$/,
-    );
-    expect(post.body.recurrence).to.include(
-      "EXDATE;TZID=America/Toronto:20251013T090000",
-    );
+    expect(result).to.include({ created: 0, updated: fall.length, removed: 0 });
+    expect(eventsIn("cal-1")).to.have.lengthOf(fall.length);
   });
 
-  it("reports events the API rejects instead of counting them", async () => {
-    rejectEvents = true;
+  it("removes events a term no longer has and leaves other terms alone", async () => {
+    await google.importEvents([...fall, ...winter], ["F25", "W26"]);
+    const dropped = fall.filter((e) => !e.summary.includes("ENGG*1010"));
 
-    const result = await self.google.importEvents([lecture]);
+    const result = await google.importEvents(dropped, ["F25"]);
 
-    expect(result.success).to.equal(false);
-    expect(result.created).to.equal(0);
-    expect(result.errors).to.have.lengthOf(1);
-    expect(result.errors[0].event).to.equal(lecture);
+    expect(result.removed).to.equal(fall.length - dropped.length);
+    const summaries = eventsIn("cal-1").map((e) => e.summary);
+    expect(summaries.some((s) => s.includes("ENGG*1010"))).to.equal(false);
+    expect(summaries.filter((s) => s.includes("CIS*"))).to.have.lengthOf(winter.length);
+  });
+
+  it("makes a new calendar when the saved one was deleted", async () => {
+    stored.googleCalendarId = "deleted-calendar";
+
+    await google.importEvents(winter, ["W26"]);
+
+    expect(stored.googleCalendarId).to.equal("cal-1");
+    expect(eventsIn("cal-1")).to.have.lengthOf(winter.length);
+  });
+
+  it("gets a fresh token once when Google rejects the cached one", async () => {
+    expireNext = true;
+
+    await google.importEvents(winter, ["W26"]);
+
+    expect(removedTokens).to.deep.equal(["token-1"]);
+    expect(tokens).to.deep.equal(["token-1", "token-2"]);
+    expect(eventsIn("cal-1")).to.have.lengthOf(winter.length);
+  });
+
+  it("reports an event Google rejects and keeps going", async () => {
+    rejectSummary = "LAB CIS*1000*0204";
+
+    const result = await google.importEvents(winter, ["W26"]);
+
+    expect(result.errors).to.deep.equal([{ summary: "LAB CIS*1000*0204", error: "Bad Request" }]);
+    expect(result.created).to.equal(winter.length - 1);
+  });
+
+  it("stops when sign-in does not grant calendar access", async () => {
+    const getAuthToken = chrome.identity.getAuthToken;
+    chrome.identity.getAuthToken = async () => ({
+      token: "limited",
+      grantedScopes: ["email"],
+    });
+
+    try {
+      let thrown;
+      await google.importEvents(winter, ["W26"]).catch((e) => (thrown = e));
+      expect(thrown.message).to.equal("Google sign-in did not allow calendar access.");
+      expect(removedTokens).to.deep.equal(["limited"]);
+      expect(requests).to.deep.equal([]);
+    } finally {
+      chrome.identity.getAuthToken = getAuthToken;
+    }
   });
 });

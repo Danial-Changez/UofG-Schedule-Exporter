@@ -1,573 +1,181 @@
-// Google provider: Calendar import helpers loaded into the service worker via importScripts.
+// Google provider: writes schedule events to a "UofG Schedule" calendar the
+// extension creates. Event ids come from each event's UID, so a re-run updates
+// events in place and removes the ones a term no longer has.
+import { TIME_ZONE, recurrenceLines } from "./schedule.js";
 
-(function () {
-  /**
-   * Ensure the extension has a valid Google OAuth access token, validating calendar scope.
-   * @async
-   * @returns { Promise <{ authenticated: boolean, accessToken?: string }> } Authentication status and token if true.
-   */
-  async function ensureAuth() {
-    // Use chrome.identity exclusively: try non-interactive first.
-    if (typeof chrome !== "undefined" && chrome.identity.getAuthToken) {
-      try {
-        const token = await new Promise((res, rej) =>
-          chrome.identity.getAuthToken({ interactive: false }, (t) => {
-            if (chrome.runtime.lastError) return rej(chrome.runtime.lastError);
-            res(t);
-          }),
-        );
+const TIMEOUT_MS = 15 * 1000;
 
-        if (token) {
-          // Validate token scopes via tokeninfo. If missing calendar scope, remove cached token
-          try {
-            const infoResp = await fetch(
-              `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(
-                token,
-              )}`,
-            );
+const API = "https://www.googleapis.com/calendar/v3";
+const SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
+const CALENDAR_NAME = "UofG Schedule";
+const CALENDAR_KEY = "googleCalendarId";
+const TERM_PROPERTY = "uofgTerm";
 
-            if (infoResp.ok) {
-              const info = await infoResp.json();
-              const scopes = (info.scope || "").split(" ");
-
-              if (scopes.includes("https://www.googleapis.com/auth/calendar")) {
-                return { authenticated: true, accessToken: token };
-              } else {
-                // Remove cached token so interactive consent is shown next
-                if (chrome.identity.removeCachedAuthToken) {
-                  chrome.identity.removeCachedAuthToken({ token });
-                }
-                return { authenticated: false };
-              }
-            }
-          } catch {
-            // Ignore tokeninfo errors and fallback to unauthenticated
-            return { authenticated: false };
-          }
-        }
-        return { authenticated: false };
-      } catch {
-        return { authenticated: false };
-      }
-    }
-
-    return { authenticated: false };
+class GoogleApiError extends Error {
+  constructor(status, body) {
+    const message = /"message":\s*"([^"]*)"/.exec(body)?.[1];
+    super(message ?? `Google Calendar returned ${status}`);
+    this.status = status;
   }
+}
 
-  /**
-   * Remove a cached chrome.identity token to force re-consent or clear stale tokens.
-   * @async
-   * @returns {Promise<void>} Resolves when cache cleared.
-   */
-  async function clearCachedChromeToken() {
-    if (typeof chrome === "undefined" || !chrome.identity.getAuthToken) return;
-    try {
-      const token = await new Promise((res, rej) =>
-        chrome.identity.getAuthToken({ interactive: false }, (t) => {
-          if (chrome.runtime.lastError) return rej(chrome.runtime.lastError);
-          res(t);
-        }),
-      );
-      if (token && chrome.identity.removeCachedAuthToken) {
-        chrome.identity.removeCachedAuthToken({ token });
-        console.log("Google: Cleared cached chrome token");
-      }
-    } catch (e) {
-      console.warn("Google: clearCachedChromeToken failed", e && e.message);
-    }
+async function getToken() {
+  const { token, grantedScopes } = await chrome.identity.getAuthToken({
+    interactive: true,
+  });
+
+  if (grantedScopes && !grantedScopes.includes(SCOPE)) {
+    await chrome.identity.removeCachedAuthToken({ token });
+    throw new Error("Google sign-in did not allow calendar access.");
   }
+  return token;
+}
 
-  /**
-   * Call the Google Calendar REST API with optional accessToken override.
-   * @async
-   * @param {string} path - API path under calendar (e.g. 'calendars/...').
-   * @param {string} [method='GET'] - REST method.
-   * @param {Object|null} [body=null] - Request content.
-   * @param {string|null} [accessToken=null] - Explicit access token.
-   * @returns {Promise<Object>} Parsed JSON.
-   * @throws {Error} Error object with .status and .body for non-OK responses.
-   */
-  async function apiRequest(
-    path,
-    method = "GET",
-    body = null,
-    accessToken = null,
-  ) {
-    const token = accessToken || (await ensureAuth()).accessToken;
-
-    if (!token) throw new Error("No access token");
-    const url = `https://www.googleapis.com/calendar/v3/${path}`;
-
-    // Mask token for logs: show first 6 and last 4 chars
-    const maskToken = (t) =>
-      t?.length > 10 ? `${t.slice(0, 6)}...${t.slice(-4)}` : "<No-Token>";
-    console.log("Google: apiRequest", {
-      url,
-      method,
-      body: body ? Object.keys(body) : null,
-      token: maskToken(token),
-    });
-
-    // Fetch with timeout to avoid indefinite hanging
-    const fetchWithTimeout = (resource, options = {}) => {
-      const { timeout = 15000 } = options;
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), timeout);
-      return fetch(resource, { ...options, signal: controller.signal })
-        .then((res) => {
-          clearTimeout(id);
-          return res;
-        })
-        .catch((err) => {
-          clearTimeout(id);
-          throw err;
-        });
-    };
-
-    const resp = await fetchWithTimeout(url, {
+async function request(session, method, path, body) {
+  const send = () =>
+    fetch(`${API}/${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${session.token}`,
         "Content-Type": "application/json",
       },
-      body: body ? JSON.stringify(body) : null,
-      timeout: 15000,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+  let response = await send();
 
-    if (!resp.ok) {
-      let bodyText = null;
-      let bodyJson = null;
+  if (response.status === 401) {
+    await chrome.identity.removeCachedAuthToken({ token: session.token });
+    session.token = await getToken();
+    response = await send();
+  }
+  const text = await response.text();
 
-      try {
-        bodyJson = await resp.json();
-      } catch {
-        try {
-          bodyText = await resp.text();
-        } catch {
-          bodyText = "<Unable to read body>";
-        }
+  if (!response.ok) {
+    throw new GoogleApiError(response.status, text);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+async function scheduleCalendar(session) {
+  const { [CALENDAR_KEY]: saved } = await chrome.storage.local.get(CALENDAR_KEY);
+
+  if (saved) {
+    try {
+      await request(session, "GET", `calendars/${encodeURIComponent(saved)}`);
+      return saved;
+    } catch (e) {
+      if (e.status !== 404 && e.status !== 403) {
+        throw e;
       }
-
-      const err = new Error(`Google API error ${resp.status}`);
-      err.status = resp.status;
-      err.body = bodyJson || bodyText;
-
-      // If 401, try to fetch tokeninfo to help debug
-      if (resp.status === 401) {
-        try {
-          const ti = await fetch(
-            `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(
-              token,
-            )}`,
-          ).then((r) => (r.ok ? r.json() : null));
-          err.tokenInfo = ti;
-          console.warn("Google: tokenInfo for failing token", {
-            token: maskToken(token),
-            tokenInfo: ti,
-          });
-        } catch {
-          // Ignore tokeninfo failure
-        }
-      }
-      throw err;
+      console.warn("The saved Google calendar is gone, creating a new one.");
     }
-    return resp.json();
   }
+  const created = await request(session, "POST", "calendars", {
+    summary: CALENDAR_NAME,
+    timeZone: TIME_ZONE,
+  });
+  await chrome.storage.local.set({ [CALENDAR_KEY]: created.id });
+  return created.id;
+}
 
-  /**
-   * Convert a normalized event into a Google Calendar event resource.
-   * The normalized event is expected to contain StartDate, StartTime, EndTime,
-   * CourseName, Instructors, Location, DaysOfWeek, EndDate etc.
-   * @param {Object} ev - Normalized event object.
-   * @returns {Object} Google Calendar event resource.
-   */
-  function eventToGooglePayload(ev) {
-    const summary = `${ev.InstructionalMethod || ""} ${ev.CourseName || ""}*${
-      ev.SectionNumber || ""
-    }`.trim();
+async function eventId(uid) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(uid));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
-    const description = `Instructor(s): ${(ev.Instructors || []).join(
-      " | ",
-    )}\nCredits: ${ev.Credits || ""}`;
-    const location = ev.Location || "";
-
-    const [sm, sd, sy] = ev.StartDate.split("/").map((s) => parseInt(s, 10));
-    let startDt = new Date(
-      `${sy}-${String(sm).padStart(2, "0")}-${String(sd).padStart(2, "0")} ${ev.StartTime}`,
-    );
-    let endDt = new Date(
-      `${sy}-${String(sm).padStart(2, "0")}-${String(sd).padStart(2, "0")} ${ev.EndTime}`,
-    );
-    const durationMs = endDt.getTime() - startDt.getTime();
-
-    // If event has recurring days, advance startDt to first matching weekday
-    let targetDays = [];
-    if (ev.DaysOfWeek) {
-      const tokenRegex = /Th|M|T|W|F/g;
-      const tokenToDay = { M: 1, T: 2, W: 3, Th: 4, F: 5 }; // JS weekday numbers
-      const tokens = (ev.DaysOfWeek.match(tokenRegex) || []).map((t) =>
-        t.trim(),
-      );
-      targetDays = tokens.map((t) => tokenToDay[t]).filter((n) => n != null);
-
-      if (targetDays.length > 0) {
-        let attempts = 0;
-        while (!targetDays.includes(startDt.getDay()) && attempts < 7) {
-          startDt = new Date(startDt.getTime() + 24 * 3600 * 1000);
-          attempts++;
-        }
-        endDt = new Date(startDt.getTime() + durationMs);
-      }
-    }
-
-    const formatDt = (dt) => {
-      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}T${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}:${String(dt.getSeconds()).padStart(2, "0")}`;
-    };
-
-    const start = {
-      dateTime: formatDt(startDt),
-      timeZone: "America/Toronto",
-    };
-    const end = {
-      dateTime: formatDt(endDt),
-      timeZone: "America/Toronto",
-    };
-
-    const resource = { summary, description, location, start, end };
-
-    if (ev.DaysOfWeek) {
-      // Tokenize 'Th' before single-letter tokens so "TTh" -> ["T","Th"]
-      const tokenRegex = /Th|M|T|W|F/g;
-      const tokenToBy = { M: "MO", T: "TU", W: "WE", Th: "TH", F: "FR" };
-      const tokens = (ev.DaysOfWeek.match(tokenRegex) || []).map((t) =>
-        t.trim(),
-      );
-      const days = tokens.map((t) => tokenToBy[t]).filter(Boolean);
-
-      if (ev.EndDate && days.length > 0) {
-        const [em, ed, ey] = ev.EndDate.split("/").map((s) => parseInt(s, 10));
-        const until = new Date(ey, em - 1, ed, 23, 59, 59);
-        const untilStr = `${until.getUTCFullYear()}${String(
-          until.getUTCMonth() + 1,
-        ).padStart(2, "0")}${String(until.getUTCDate()).padStart(
-          2,
-          "0",
-        )}T${String(until.getUTCHours()).padStart(2, "0")}${String(
-          until.getUTCMinutes(),
-        ).padStart(2, "0")}${String(until.getUTCSeconds()).padStart(2, "0")}Z`;
-
-        resource.recurrence = [
-          `RRULE:FREQ=WEEKLY;BYDAY=${days.join(",")};UNTIL=${untilStr}`,
-        ];
-
-        // Only exclude exam period for regular classes, not for EXAM events
-        const isExamEvent = ev.InstructionalMethod === "EXAM";
-        const breakDates = isExamEvent
-          ? getBreakDatesForEventWithoutExams(startDt, until, targetDays)
-          : getBreakDatesForEvent(startDt, until, targetDays);
-        for (const breakDate of breakDates) {
-          // Set the EXDATE to the same time as the event start
-          const exDate = new Date(breakDate);
-          exDate.setHours(startDt.getHours(), startDt.getMinutes(), 0, 0);
-          const exDateStr = `${exDate.getFullYear()}${String(exDate.getMonth() + 1).padStart(2, "0")}${String(exDate.getDate()).padStart(2, "0")}T${String(exDate.getHours()).padStart(2, "0")}${String(exDate.getMinutes()).padStart(2, "0")}${String(exDate.getSeconds()).padStart(2, "0")}`;
-          resource.recurrence.push(`EXDATE;TZID=America/Toronto:${exDateStr}`);
-        }
-      }
-    }
-
-    return resource;
-  }
-
-  // The date helpers below mirror ics-generator.js: the service worker loads
-  // this file with importScripts(), which cannot import that ES module.
-
-  /**
-   * Get the Nth occurrence of a specific weekday in a given month.
-   */
-  function getNthWeekdayOfMonth(year, month, weekday, n) {
-    const firstDay = new Date(year, month, 1);
-    const firstWeekday = firstDay.getDay();
-    let dayOffset = weekday - firstWeekday;
-    if (dayOffset < 0) dayOffset += 7;
-    const date = 1 + dayOffset + (n - 1) * 7;
-    return new Date(year, month, date);
-  }
-
-  /**
-   * Calculate University of Guelph reading week dates for a given academic year.
-   * - Fall Study Break: Saturday before Thanksgiving through Tuesday after (Sat-Tue)
-   * - Winter Reading Week: Week containing Family Day (3rd Monday of February) - Mon-Fri
-   */
-  function getReadingWeeks(fallYear) {
-    const breaks = [];
-
-    // Fall Study Break: 2nd Monday of October is Thanksgiving
-    const thanksgiving = getNthWeekdayOfMonth(fallYear, 9, 1, 2);
-    const fallBreakStart = new Date(
-      thanksgiving.getFullYear(),
-      thanksgiving.getMonth(),
-      thanksgiving.getDate() - 2,
-    );
-    const fallBreakEnd = new Date(
-      thanksgiving.getFullYear(),
-      thanksgiving.getMonth(),
-      thanksgiving.getDate() + 1,
-    );
-    breaks.push({ start: fallBreakStart, end: fallBreakEnd });
-
-    // Winter Reading Week: 3rd Monday of February is Family Day
-    const winterYear = fallYear + 1;
-    const familyDay = getNthWeekdayOfMonth(winterYear, 1, 1, 3);
-    breaks.push({
-      start: new Date(
-        familyDay.getFullYear(),
-        familyDay.getMonth(),
-        familyDay.getDate(),
-      ),
-      end: new Date(
-        familyDay.getFullYear(),
-        familyDay.getMonth(),
-        familyDay.getDate() + 4,
-      ),
-    });
-
-    return breaks;
-  }
-
-  /**
-   * Get break dates for event excluding exam period (for EXAM events).
-   * Only includes reading weeks, not the exam period itself.
-   */
-  function getBreakDatesForEventWithoutExams(eventStart, eventEnd, targetDays) {
-    const excludeDates = [];
-
-    // Determine academic year from event start
-    const startMonth = eventStart.getMonth();
-    const fallYear =
-      startMonth >= 7 ? eventStart.getFullYear() : eventStart.getFullYear() - 1;
-
-    const breaks = [
-      ...getReadingWeeks(fallYear),
-      ...getReadingWeeks(fallYear + 1),
-    ];
-
-    for (const breakPeriod of breaks) {
-      const current = new Date(breakPeriod.start);
-      while (current <= breakPeriod.end) {
-        if (
-          current >= eventStart &&
-          current <= eventEnd &&
-          targetDays.includes(current.getDay())
-        ) {
-          excludeDates.push(new Date(current));
-        }
-        current.setDate(current.getDate() + 1);
-      }
-    }
-
-    return excludeDates;
-  }
-
-  /**
-   * Get exam period dates (last 2 weeks of the term) for exclusion.
-   * The EndDate from WebAdvisor includes the exam period, so we need to exclude it.
-   * @param {Date} termEndDate - The end date of the term (including exams)
-   * @returns {{start: Date, end: Date}} The exam period to exclude
-   */
-  function getExamPeriod(termEndDate) {
-    const examEnd = new Date(termEndDate);
-    const examStart = new Date(termEndDate);
-    examStart.setDate(examStart.getDate() - 13); // 14 days total including end date
-    return { start: examStart, end: examEnd };
-  }
-
-  /**
-   * Get all break dates that fall on specified weekdays between event start and end.
-   * Includes reading weeks and exam periods.
-   */
-  function getBreakDatesForEvent(eventStart, eventEnd, targetDays) {
-    const excludeDates = [];
-
-    // Determine academic year from event start
-    const startMonth = eventStart.getMonth();
-    const fallYear =
-      startMonth >= 7 ? eventStart.getFullYear() : eventStart.getFullYear() - 1;
-
-    const breaks = [
-      ...getReadingWeeks(fallYear),
-      ...getReadingWeeks(fallYear + 1),
-    ];
-
-    const examPeriod = getExamPeriod(eventEnd);
-    breaks.push(examPeriod);
-
-    for (const breakPeriod of breaks) {
-      const current = new Date(breakPeriod.start);
-      while (current <= breakPeriod.end) {
-        if (
-          current >= eventStart &&
-          current <= eventEnd &&
-          targetDays.includes(current.getDay())
-        ) {
-          excludeDates.push(new Date(current));
-        }
-        current.setDate(current.getDate() + 1);
-      }
-    }
-
-    return excludeDates;
-  }
-
-  /**
-   * Get a calendar by summary or create it (optional accessToken override).
-   * @async
-   * @param {string} [calendarName='UofG Schedule']
-   * @param {string|null} [accessToken=null]
-   * @returns {Promise<string>} calendarId
-   */
-  async function getOrCreateCalendar(
-    calendarName = "UofG Schedule",
-    accessToken = null,
-  ) {
-    const list = await apiRequest(
-      "users/me/calendarList",
-      "GET",
-      null,
-      accessToken,
-    );
-    const existing = (list.items || []).find((c) => c.summary === calendarName);
-    if (existing) return existing.id;
-
-    const created = await apiRequest(
-      "calendars",
-      "POST",
-      { summary: calendarName },
-      accessToken,
-    );
-    return created.id;
-  }
-
-  /**
-   * Acquire an interactive Google OAuth access token via chrome.identity.
-   *
-   * @async
-   * @returns {Promise<{access_token:string}>} The acquired token object.
-   */
-  async function authenticate() {
-    if (typeof chrome !== "undefined" && chrome.identity.getAuthToken) {
-      try {
-        const token = await new Promise((res, rej) =>
-          chrome.identity.getAuthToken({ interactive: true }, (t) => {
-            if (chrome.runtime.lastError) return rej(chrome.runtime.lastError);
-            res(t);
-          }),
-        );
-        return { access_token: token };
-      } catch (e) {
-        throw new Error("Authentication failed: " + (e.message || e), {
-          cause: e,
-        });
-      }
-    }
-    throw new Error("Google authentication not available in this environment");
-  }
-
-  /**
-   * Import normalized events into the user's primary Google Calendar.
-   * Ensures interactive consent if needed. Calls progressCallback with a
-   * percentage (0-100) if provided.
-   * @async
-   * @param {Array<Object>} events
-   * @param {function(number):void|null} [progressCallback=null]
-   * @returns {Promise<{success:boolean,created:number,errors:Array}>}
-   */
-  async function importEvents(events, progressCallback = null) {
-    console.log("Google: importEvents start", { count: events.length });
-    let auth = await ensureAuth();
-    if (!auth.authenticated) {
-      console.log(
-        "Google: not authenticated; invoking chrome.identity interactive flow",
-      );
-      if (
-        typeof chrome !== "undefined" &&
-        chrome.identity &&
-        chrome.identity.getAuthToken
-      ) {
-        try {
-          const token = await new Promise((res, rej) =>
-            chrome.identity.getAuthToken({ interactive: true }, (t) => {
-              if (chrome.runtime.lastError)
-                return rej(chrome.runtime.lastError);
-              res(t);
-            }),
-          );
-          auth = { authenticated: true, accessToken: token };
-        } catch (e) {
-          throw new Error("Authentication failed: " + (e.message || e), {
-            cause: e,
-          });
-        }
-      } else {
-        throw new Error("Authentication not available in this environment");
-      }
-    }
-    const created = [];
-    const errors = [];
-    let idx = 0;
-    for (const ev of events) {
-      idx++;
-      try {
-        console.log(`Google: importing event ${idx}/${events.length}`, {
-          evShort: ev.CourseName + " " + ev.StartDate,
-        });
-        const payload = eventToGooglePayload(ev);
-        const tokenToUse = auth?.accessToken ?? null;
-        const calendarId = await getOrCreateCalendar(
-          "UofG Schedule",
-          tokenToUse,
-        );
-        console.log("Google: apiRequest payload", payload);
-        const resp = await apiRequest(
-          `calendars/${encodeURIComponent(calendarId)}/events`,
-          "POST",
-          payload,
-          tokenToUse,
-        );
-        console.log(`Google: event inserted ${idx}`, { id: resp.id });
-        created.push(ev);
-      } catch (e) {
-        // Log the full error object (status/body) so DevTools shows details
-        console.error("Google: event import error", {
-          idx,
-          status: e && e.status,
-          body: e && e.body,
-          error: e,
-        });
-        errors.push({ event: ev, error: e && (e.body || e.message) });
-      }
-      if (progressCallback) {
-        try {
-          progressCallback(
-            Math.round((idx / events.length) * 100),
-            created.length,
-          );
-        } catch {
-          // ignore callback errors
-        }
-      }
-    }
-    console.log("Google: importEvents done", {
-      created: created.length,
-      errors: errors.length,
-    });
-    return { success: errors.length === 0, created: created.length, errors };
-  }
-
-  self.google = {
-    authenticate,
-    importEvents,
-    getOrCreateCalendar,
-    ensureAuth,
-    clearCachedChromeToken,
+function toResource(event) {
+  const resource = {
+    summary: event.summary,
+    description: event.description,
+    location: event.location,
+    start: { dateTime: event.start, timeZone: TIME_ZONE },
+    end: { dateTime: event.end, timeZone: TIME_ZONE },
+    status: "confirmed",
+    extendedProperties: { private: { [TERM_PROPERTY]: event.termCode } },
   };
-})();
+  const recurrence = recurrenceLines(event);
+
+  if (recurrence.length > 0) {
+    resource.recurrence = recurrence;
+  }
+  return resource;
+}
+
+async function upsert(session, events, id, resource) {
+  try {
+    await request(session, "POST", events, { id, ...resource });
+    return "created";
+  } catch (e) {
+    if (e.status !== 409) {
+      throw e;
+    }
+    console.debug(`Event ${id} exists, updating it.`);
+  }
+  await request(session, "PUT", `${events}/${id}`, resource);
+  return "updated";
+}
+
+async function termEventIds(session, events, term) {
+  const ids = [];
+  let pageToken = "";
+
+  do {
+    const query = new URLSearchParams({
+      privateExtendedProperty: `${TERM_PROPERTY}=${term}`,
+      maxResults: "250",
+    });
+
+    if (pageToken) {
+      query.set("pageToken", pageToken);
+    }
+    const page = await request(session, "GET", `${events}?${query}`);
+
+    for (const item of page.items ?? []) {
+      if (!item.recurringEventId) {
+        ids.push(item.id);
+      }
+    }
+    pageToken = page.nextPageToken ?? "";
+  } while (pageToken);
+  return ids;
+}
+
+export async function importEvents(events, terms, onProgress = () => {}) {
+  const session = { token: await getToken() };
+  const calendar = await scheduleCalendar(session);
+  const path = `calendars/${encodeURIComponent(calendar)}/events`;
+  const result = { created: 0, updated: 0, removed: 0, errors: [] };
+  const kept = new Set();
+
+  for (const [index, event] of events.entries()) {
+    const id = await eventId(event.uid);
+    kept.add(id);
+
+    try {
+      result[await upsert(session, path, id, toResource(event))]++;
+    } catch (e) {
+      console.warn(`Google rejected ${event.summary}:`, e.message);
+      result.errors.push({ summary: event.summary, error: e.message });
+    }
+    onProgress(index + 1);
+  }
+
+  for (const term of terms) {
+    for (const id of await termEventIds(session, path, term)) {
+      if (kept.has(id)) {
+        continue;
+      }
+      try {
+        await request(session, "DELETE", `${path}/${id}`);
+        result.removed++;
+      } catch (e) {
+        if (e.status !== 410) {
+          throw e;
+        }
+        console.debug(`Event ${id} was already deleted.`);
+      }
+    }
+  }
+  return result;
+}
